@@ -32,7 +32,10 @@ const taskWithRelationsSelect = {
 };
 
 const roleCanManageAll = (role) => role === 'ADMIN' || role === 'MANAGER';
-const serializableOptions = { isolationLevel: Prisma.TransactionIsolationLevel.Serializable };
+const serializableOptions = {
+  isolationLevel: Prisma.TransactionIsolationLevel.Serializable,
+  timeout: 15_000
+};
 
 function mapWriteError(error) {
   if (error?.code === 'P2034') {

@@ -13,7 +13,7 @@ Node.js/Express API using PostgreSQL on Supabase and Prisma. The backend lives i
 
 The Supabase direct connection string is used by Prisma migrations; `DATABASE_URL` is used by the application. For a Supabase pooler, use its transaction-pool URL in `DATABASE_URL` and retain the direct connection URL in `DIRECT_URL`.
 
-For integration tests, copy `.env.test.example` to `.env.test` and configure a **separate disposable test database** in `TEST_DATABASE_URL`/`TEST_DIRECT_URL`. The test setup never falls back to `DATABASE_URL`; without `.env.test`, it uses only the local database `aios_test`.
+For integration tests, copy `.env.test.example` to `.env.test` and configure a **separate disposable test database**. Either use `TEST_DATABASE_URL`/`TEST_DIRECT_URL` (as shown in the template) or `DATABASE_URL`/`DIRECT_URL` inside `.env.test`; test settings must not point to the application database. The test setup never falls back to the application database; without test URLs, it uses only the local database `aios_test`.
 
 Team invitations use the console email adapter by default. To send real email, set `EMAIL_PROVIDER=smtp`, `SMTP_HOST`, and `SMTP_FROM`; configure SMTP credentials in the ignored `.env`. Invitation expiry and frontend URL are controlled by `INVITATION_TTL_HOURS` and `APP_BASE_URL`.
 

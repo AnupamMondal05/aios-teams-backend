@@ -56,12 +56,28 @@ export async function inviteTestUser(admin, teamId, invitee, role = 'MEMBER') {
 }
 
 export async function cleanIntegrationRecords(teamIds, emails) {
-  if (teamIds.size > 0) {
-    await prisma.team.deleteMany({ where: { id: { in: [...teamIds] } } });
+  const emailList = [...emails];
+  const users = emailList.length
+    ? await prisma.user.findMany({
+        where: { email: { in: emailList } },
+        select: { id: true }
+      })
+    : [];
+  const userIds = users.map(({ id }) => id);
+
+  if (teamIds.size > 0 || userIds.length > 0) {
+    await prisma.team.deleteMany({
+      where: {
+        OR: [
+          ...(teamIds.size > 0 ? [{ id: { in: [...teamIds] } }] : []),
+          ...(userIds.length > 0 ? [{ createdById: { in: userIds } }] : [])
+        ]
+      }
+    });
     teamIds.clear();
   }
-  if (emails.size > 0) {
-    await prisma.user.deleteMany({ where: { email: { in: [...emails] } } });
+  if (emailList.length > 0) {
+    await prisma.user.deleteMany({ where: { email: { in: emailList } } });
     emails.clear();
   }
 }
