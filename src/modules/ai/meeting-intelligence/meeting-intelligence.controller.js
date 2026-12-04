@@ -32,3 +32,11 @@ export const listActionItems = asyncHandler(async (req, res) => {
   const actionItems = await listMeetingActionItems(req.meeting.id);
   res.status(200).json(new ApiResponse('Meeting action items retrieved', { actionItems }));
 });
+
+export const listSummaries = asyncHandler(async (req, res) => {
+  const result = await meetingAiService.listRecentSummaries(
+    req.auth.userId,
+    req.validated.query
+  );
+  res.status(200).json(new ApiResponse('Recent summaries retrieved', result));
+});

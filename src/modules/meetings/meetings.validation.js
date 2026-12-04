@@ -1,6 +1,22 @@
 import { z } from 'zod';
 
 export const projectMeetingParamsSchema = z.object({ projectId: z.uuid() }).strict();
+export const meetingListQuerySchema = z
+  .object({
+    teamId: z.uuid().optional(),
+    projectId: z.uuid().optional(),
+    status: z.enum(['SCHEDULED', 'IN_PROGRESS', 'COMPLETED', 'CANCELLED']).optional(),
+    from: z.iso.datetime({ offset: true }).transform((value) => new Date(value)).optional(),
+    to: z.iso.datetime({ offset: true }).transform((value) => new Date(value)).optional(),
+    upcoming: z.stringbool().optional(),
+    page: z.coerce.number().int().min(1).default(1),
+    limit: z.coerce.number().int().min(1).max(100).default(20)
+  })
+  .strict()
+  .refine((value) => !value.from || !value.to || value.from <= value.to, {
+    message: 'from must be earlier than or equal to to',
+    path: ['to']
+  });
 export const meetingParamsSchema = z.object({ meetingId: z.uuid() }).strict();
 export const meetingParticipantParamsSchema = z
   .object({ meetingId: z.uuid(), userId: z.uuid() })

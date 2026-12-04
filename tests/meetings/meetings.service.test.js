@@ -8,10 +8,15 @@ vi.mock('../../src/config/database.js', () => ({
       findUnique: vi.fn(),
       update: vi.fn(),
       delete: vi.fn(),
-      findMany: vi.fn()
+      findMany: vi.fn(),
+      count: vi.fn()
     },
     teamMember: {
-      findUnique: vi.fn()
+      findUnique: vi.fn(),
+      findMany: vi.fn()
+    },
+    project: {
+      findFirst: vi.fn()
     },
     meetingParticipant: {
       createMany: vi.fn(),
@@ -32,7 +37,7 @@ vi.mock('../../src/services/audit.service.js', () => ({
 
 const { prisma } = await import('../../src/config/database.js');
 const storage = await import('../../src/services/storage.service.js');
-const { createMeeting, addParticipants, getMeeting } =
+const { createMeeting, addParticipants, getMeeting, listMeetings, getMeetingAudioUrl } =
   await import('../../src/modules/meetings/meetings.service.js');
 
 describe('meetings service', () => {
@@ -106,6 +111,43 @@ describe('meetings service', () => {
 
     expect(meeting.audioUrl).toBe('https://storage.example/signed');
     expect(meeting.size).toBe(123);
+    expect(storage.createSignedAudioUrl).toHaveBeenCalledWith('meetings/meeting-id/audio.wav');
+  });
+
+  it('filters meetings by team, project, date, and upcoming state with pagination', async () => {
+    prisma.teamMember.findMany.mockResolvedValue([{ teamId: 'team-id' }]);
+    prisma.project.findFirst.mockResolvedValue({ id: 'project-id' });
+    prisma.meeting.findMany.mockResolvedValue([{
+      id: 'meeting-id',
+      size: null,
+      participants: []
+    }]);
+    prisma.meeting.count.mockResolvedValue(1);
+    prisma.$transaction.mockImplementation((queries) => Promise.all(queries));
+
+    const result = await listMeetings('user-id', {
+      teamId: 'team-id',
+      projectId: 'project-id',
+      status: 'SCHEDULED',
+      from: new Date('2030-01-01T00:00:00.000Z'),
+      upcoming: true,
+      page: 1,
+      limit: 10
+    });
+
+    const query = prisma.meeting.findMany.mock.calls[0][0];
+    expect(query.where.teamId.in).toEqual(['team-id']);
+    expect(query.where.projectId).toBe('project-id');
+    expect(query.where.status).toBe('SCHEDULED');
+    expect(query.where.scheduledAt.gte).toBeInstanceOf(Date);
+    expect(result.meta).toMatchObject({ page: 1, limit: 10, total: 1 });
+  });
+
+  it('returns a short-lived URL for stored meeting audio', async () => {
+    prisma.meeting.findUnique.mockResolvedValue({ storagePath: 'meetings/meeting-id/audio.wav' });
+    storage.createSignedAudioUrl.mockResolvedValue('https://storage.example/signed');
+
+    await expect(getMeetingAudioUrl('meeting-id')).resolves.toBe('https://storage.example/signed');
     expect(storage.createSignedAudioUrl).toHaveBeenCalledWith('meetings/meeting-id/audio.wav');
   });
 });

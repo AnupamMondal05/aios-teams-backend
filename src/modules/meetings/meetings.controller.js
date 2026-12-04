@@ -9,17 +9,39 @@ export const createMeeting = asyncHandler(async (req, res) => {
     req.auth.userId,
     req.validated.body
   );
-  res.status(201).json(new ApiResponse('Meeting created successfully', { meeting }));
+  res.status(201).json(new ApiResponse('Meeting created successfully', {
+    meeting,
+    permissions: { role: req.teamMembership.role }
+  }));
 });
 
 export const listProjectMeetings = asyncHandler(async (req, res) => {
   const meetings = await meetingsService.listProjectMeetings(req.projectId);
-  res.status(200).json(new ApiResponse('Project meetings retrieved', { meetings }));
+  res.status(200).json(new ApiResponse('Project meetings retrieved', {
+    meetings,
+    permissions: { role: req.teamMembership.role }
+  }));
+});
+
+export const listMeetings = asyncHandler(async (req, res) => {
+  const result = await meetingsService.listMeetings(req.auth.userId, req.validated.query);
+  res.status(200).json(new ApiResponse('Meetings retrieved', result));
+});
+
+export const getAudioUrl = asyncHandler(async (req, res) => {
+  const url = await meetingsService.getMeetingAudioUrl(req.meeting.id);
+  res.status(200).json(new ApiResponse('Meeting audio URL retrieved', {
+    url,
+    permissions: { role: req.teamMembership.role }
+  }));
 });
 
 export const getMeeting = asyncHandler(async (req, res) => {
   const meeting = await meetingsService.getMeeting(req.meeting.id);
-  res.status(200).json(new ApiResponse('Meeting retrieved', { meeting }));
+  res.status(200).json(new ApiResponse('Meeting retrieved', {
+    meeting,
+    permissions: { role: req.teamMembership.role }
+  }));
 });
 
 export const updateMeeting = asyncHandler(async (req, res) => {

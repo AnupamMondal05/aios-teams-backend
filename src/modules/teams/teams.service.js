@@ -14,6 +14,17 @@ const publicMemberSelect = {
   avatarUrl: true
 };
 
+const invitationSelect = {
+  id: true,
+  teamId: true,
+  email: true,
+  role: true,
+  expiresAt: true,
+  createdAt: true,
+  team: { select: { id: true, name: true, description: true } },
+  invitedBy: { select: publicMemberSelect }
+};
+
 function isPrismaCode(error, code) {
   return error?.code === code;
 }
@@ -349,6 +360,100 @@ export async function respondToInvitation({ teamId, userId, email, token, action
     }
     throw error;
   }
+}
+
+export async function listMyPendingInvitations(email) {
+  return prisma.teamInvitation.findMany({
+    where: {
+      email: normalizeEmail(email),
+      acceptedAt: null,
+      revokedAt: null,
+      expiresAt: { gt: new Date() }
+    },
+    orderBy: { createdAt: 'desc' },
+    take: 100,
+    select: invitationSelect
+  });
+}
+
+export async function listTeamPendingInvitations(teamId) {
+  return prisma.teamInvitation.findMany({
+    where: {
+      teamId,
+      acceptedAt: null,
+      revokedAt: null,
+      expiresAt: { gt: new Date() }
+    },
+    orderBy: { createdAt: 'desc' },
+    take: 100,
+    select: {
+      id: true,
+      email: true,
+      role: true,
+      expiresAt: true,
+      createdAt: true,
+      invitedBy: { select: publicMemberSelect }
+    }
+  });
+}
+
+export async function respondToInvitationById({ invitationId, userId, email, action }) {
+  const normalizedEmail = normalizeEmail(email);
+  const now = new Date();
+  const invitation = await prisma.teamInvitation.findFirst({
+    where: {
+      id: invitationId,
+      email: normalizedEmail,
+      acceptedAt: null,
+      revokedAt: null,
+      expiresAt: { gt: now }
+    },
+    select: { id: true, teamId: true, role: true }
+  });
+  if (!invitation) throw new ApiError(404, 'Invitation not found');
+
+  try {
+    await prisma.$transaction(async (tx) => {
+      const updated = await tx.teamInvitation.updateMany({
+        where: {
+          id: invitation.id,
+          email: normalizedEmail,
+          acceptedAt: null,
+          revokedAt: null,
+          expiresAt: { gt: now }
+        },
+        data: action === 'accept'
+          ? { acceptedAt: now, acceptedById: userId }
+          : { revokedAt: now }
+      });
+      if (updated.count !== 1) throw new ApiError(409, 'Invitation is no longer active');
+      if (action === 'accept') {
+        await tx.teamMember.create({
+          data: { teamId: invitation.teamId, userId, role: invitation.role }
+        });
+      }
+    }, serializableOptions());
+  } catch (error) {
+    if (error instanceof ApiError) throw error;
+    if (isPrismaCode(error, 'P2002')) throw new ApiError(409, 'This user is already a team member');
+    if (isPrismaCode(error, 'P2034')) throw new ApiError(409, 'The invitation changed concurrently; retry');
+    throw error;
+  }
+}
+
+export async function revokeTeamInvitation(teamId, invitationId, actorRole) {
+  const updated = await prisma.teamInvitation.updateMany({
+    where: {
+      id: invitationId,
+      teamId,
+      ...(actorRole === 'MANAGER' ? { role: 'MEMBER' } : {}),
+      acceptedAt: null,
+      revokedAt: null,
+      expiresAt: { gt: new Date() }
+    },
+    data: { revokedAt: new Date() }
+  });
+  if (updated.count !== 1) throw new ApiError(404, 'Pending invitation not found');
 }
 
 async function assertCanManageTarget(tx, { teamId, actorRole, targetUserId, nextRole }) {

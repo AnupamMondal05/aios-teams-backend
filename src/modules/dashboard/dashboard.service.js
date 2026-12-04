@@ -1,3 +1,4 @@
+import { Prisma } from '@prisma/client';
 import { prisma } from '../../config/database.js';
 import { ApiError } from '../../utils/ApiError.js';
 import { listRecentActivities } from '../../services/audit.service.js';
@@ -177,6 +178,117 @@ export async function getProjectCompletions(scope, filters) {
   });
 }
 
+function comparisonWindows(filters) {
+  const now = new Date();
+  const end = filters.to ?? now;
+  const start = filters.from ?? new Date(end.getTime() - 7 * 24 * 60 * 60 * 1000);
+  const duration = Math.max(1, end.getTime() - start.getTime());
+  return {
+    current: { start, end },
+    previous: {
+      start: new Date(start.getTime() - duration),
+      end: new Date(start.getTime() - 1)
+    }
+  };
+}
+
+async function getDashboardComparisons(scope, filters) {
+  const windows = comparisonWindows(filters);
+  const baseWhere = {
+    teamId: { in: scope.teamIds },
+    ...(scope.projectId ? { projectId: scope.projectId } : {})
+  };
+  const [createdCurrent, createdPrevious, completedCurrent, completedPrevious] =
+    await Promise.all([
+      prisma.task.count({
+        where: { ...baseWhere, createdAt: { gte: windows.current.start, lte: windows.current.end } }
+      }),
+      prisma.task.count({
+        where: { ...baseWhere, createdAt: { gte: windows.previous.start, lte: windows.previous.end } }
+      }),
+      prisma.task.count({
+        where: {
+          ...baseWhere,
+          status: 'COMPLETED',
+          updatedAt: { gte: windows.current.start, lte: windows.current.end }
+        }
+      }),
+      prisma.task.count({
+        where: {
+          ...baseWhere,
+          status: 'COMPLETED',
+          updatedAt: { gte: windows.previous.start, lte: windows.previous.end }
+        }
+      })
+    ]);
+  return {
+    createdTasks: { current: createdCurrent, previous: createdPrevious },
+    completedTasks: { current: completedCurrent, previous: completedPrevious },
+    period: windows
+  };
+}
+
+async function getWeeklyTaskActivity(scope, filters) {
+  if (scope.teamIds.length === 0) return [];
+  const weeks = filters.weeks ?? 8;
+  const seriesEnd = filters.to ?? new Date();
+  const projectCondition = scope.projectId
+    ? Prisma.sql`AND events."projectId" = ${scope.projectId}::uuid`
+    : Prisma.empty;
+  const fromCondition = filters.from
+    ? Prisma.sql`AND events.event_at >= ${filters.from}`
+    : Prisma.empty;
+  const toCondition = filters.to
+    ? Prisma.sql`AND events.event_at <= ${filters.to}`
+    : Prisma.empty;
+
+  const rows = await prisma.$queryRaw(Prisma.sql`
+    WITH weeks AS (
+      SELECT generate_series(
+        date_trunc('week', ${seriesEnd}) - ((${weeks} - 1) * interval '1 week'),
+        date_trunc('week', ${seriesEnd}),
+        interval '1 week'
+      ) AS week
+    ),
+    events AS (
+      SELECT t."createdAt" AS event_at, 'created'::text AS kind, t."teamId", t."projectId"
+      FROM "Task" t
+      WHERE t."teamId" IN (${Prisma.join(scope.teamIds.map((id) => Prisma.sql`${id}::uuid`))})
+      UNION ALL
+      SELECT t."updatedAt" AS event_at, 'completed'::text AS kind, t."teamId", t."projectId"
+      FROM "Task" t
+      WHERE t."teamId" IN (${Prisma.join(scope.teamIds.map((id) => Prisma.sql`${id}::uuid`))})
+        AND t."status" = 'COMPLETED'
+    )
+    SELECT weeks.week,
+      COUNT(events.event_at) FILTER (
+        WHERE events.kind = 'created'
+          AND events.event_at >= weeks.week
+          AND events.event_at < weeks.week + interval '1 week'
+          ${fromCondition} ${toCondition}
+      )::int AS created,
+      COUNT(events.event_at) FILTER (
+        WHERE events.kind = 'completed'
+          AND events.event_at >= weeks.week
+          AND events.event_at < weeks.week + interval '1 week'
+          ${fromCondition} ${toCondition}
+      )::int AS completed
+    FROM weeks
+    LEFT JOIN events
+      ON events.event_at >= weeks.week
+      AND events.event_at < weeks.week + interval '1 week'
+      AND events."teamId" IN (${Prisma.join(scope.teamIds.map((id) => Prisma.sql`${id}::uuid`))})
+      ${projectCondition}
+    GROUP BY weeks.week
+    ORDER BY weeks.week
+  `);
+  return rows.map(({ week, created, completed }) => ({
+    week: new Date(week).toISOString(),
+    created: Number(created),
+    completed: Number(completed)
+  }));
+}
+
 export async function getOverview(userId, filters) {
   const scope = await resolveDashboardScope(userId, filters);
   if (scope.teamIds.length === 0) {
@@ -187,7 +299,12 @@ export async function getOverview(userId, filters) {
       recentMeetings: [],
       recentActivities: [],
       recentSummaries: [],
-      projectCompletion: []
+      projectCompletion: [],
+      trends: {
+        createdTasks: { current: 0, previous: 0 },
+        completedTasks: { current: 0, previous: 0 }
+      },
+      weeklyTaskActivity: []
     };
   }
 
@@ -201,7 +318,9 @@ export async function getOverview(userId, filters) {
     recentMeetings,
     recentActivities,
     recentSummaries,
-    projectCompletion
+    projectCompletion,
+    trends,
+    weeklyTaskActivity
   ] = await Promise.all([
     getStatusCounts(where),
     prisma.task.count({
@@ -225,7 +344,9 @@ export async function getOverview(userId, filters) {
     getRecentMeetings(scope, filters),
     listRecentActivities({ ...scope, ...filters, limit: 10 }),
     getRecentSummaries(scope, filters),
-    getProjectCompletions(scope, filters)
+    getProjectCompletions(scope, filters),
+    getDashboardComparisons(scope, filters),
+    getWeeklyTaskActivity(scope, filters)
   ]);
   return {
     tasks: getTaskStats(statusCounts, overdue),
@@ -234,14 +355,17 @@ export async function getOverview(userId, filters) {
     recentMeetings,
     recentActivities,
     recentSummaries,
-    projectCompletion
+    projectCompletion,
+    trends,
+    weeklyTaskActivity
   };
 }
 
 export async function getDashboardTasks(userId, filters) {
   const scope = await resolveDashboardScope(userId, filters);
   if (scope.teamIds.length === 0) {
-    return { tasks: [], pagination: { page: filters.page, limit: filters.limit, total: 0, totalPages: 0 } };
+    const meta = { page: filters.page, limit: filters.limit, total: 0, totalPages: 0 };
+    return { items: [], meta, tasks: [], pagination: meta };
   }
 
   const where = taskWhere(scope, filters);
@@ -265,6 +389,13 @@ export async function getDashboardTasks(userId, filters) {
     prisma.task.count({ where })
   ]);
   return {
+    items: tasks,
+    meta: {
+      page: filters.page,
+      limit: filters.limit,
+      total,
+      totalPages: Math.ceil(total / filters.limit)
+    },
     tasks,
     pagination: {
       page: filters.page,
@@ -351,7 +482,10 @@ export async function getTeamProductivity(userId, filters) {
       completed: counts.completed,
       inProgress: counts.inProgress,
       pending: counts.pending,
-      completionPercent: counts.total === 0 ? 0 : Math.round((counts.completed / counts.total) * 100)
+      completionPercent: counts.total === 0 ? 0 : Math.round((counts.completed / counts.total) * 100),
+      contributionPercent: (teamCounts.get(teamId)?.completed ?? 0) === 0
+        ? 0
+        : Math.round((counts.completed / teamCounts.get(teamId).completed) * 100)
     };
   });
 

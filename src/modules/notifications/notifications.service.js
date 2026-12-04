@@ -25,6 +25,8 @@ export async function listNotifications(userId, { page, limit, unreadOnly }) {
     prisma.notification.count({ where })
   ]);
   return {
+    items: notifications,
+    meta: { page, limit, total, totalPages: Math.ceil(total / limit) },
     notifications,
     pagination: { page, limit, total, totalPages: Math.ceil(total / limit) }
   };

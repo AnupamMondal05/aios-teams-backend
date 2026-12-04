@@ -36,7 +36,10 @@ export const updateTaskSchema = z
 
 export const updateTaskStatusSchema = z.object({ status: taskStatus }).strict();
 export const updateTaskPositionSchema = z
-  .object({ position: z.coerce.number().int().min(0).max(100000) })
+  .object({
+    status: taskStatus.optional(),
+    position: z.coerce.number().int().min(0).max(100000)
+  })
   .strict();
 
 const queryBoolean = z
@@ -45,6 +48,7 @@ const queryBoolean = z
 
 export const taskListQuerySchema = z
   .object({
+    teamId: z.uuid().optional(),
     projectId: z.uuid().optional(),
     assigneeId: z.uuid().optional(),
     status: taskStatus.optional(),
@@ -53,6 +57,8 @@ export const taskListQuerySchema = z
     pending: queryBoolean,
     completed: queryBoolean,
     overdue: queryBoolean,
+    dueFrom: z.iso.datetime({ offset: true }).transform((value) => new Date(value)).optional(),
+    dueTo: z.iso.datetime({ offset: true }).transform((value) => new Date(value)).optional(),
     upcoming: queryBoolean,
     upcomingDays: z.coerce.number().int().min(1).max(90).default(7),
     page: z.coerce.number().int().min(1).default(1),
@@ -64,4 +70,8 @@ export const taskListQuerySchema = z
   .refine(
     (value) => !(value.pending && value.completed),
     { message: 'pending and completed filters cannot both be true', path: ['completed'] }
-  );
+  )
+  .refine((value) => !value.dueFrom || !value.dueTo || value.dueFrom <= value.dueTo, {
+    message: 'dueFrom must be earlier than or equal to dueTo',
+    path: ['dueTo']
+  });

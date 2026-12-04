@@ -12,6 +12,7 @@ import {
   createMeetingSchema,
   meetingParticipantParamsSchema,
   meetingParamsSchema,
+  meetingListQuerySchema,
   participantsSchema,
   projectMeetingParamsSchema,
   transcriptSchema,
@@ -21,6 +22,12 @@ import {
 export const meetingsRouter = Router();
 
 meetingsRouter.get('/meetings/history', authenticate, meetingsController.history);
+meetingsRouter.get(
+  '/meetings',
+  authenticate,
+  validate(meetingListQuerySchema, 'query'),
+  meetingsController.listMeetings
+);
 meetingsRouter.get(
   '/projects/:projectId/meetings',
   authenticate,
@@ -43,6 +50,7 @@ meetingsRouter.use(
   requireMeetingMember
 );
 meetingsRouter.get('/meetings/:meetingId', meetingsController.getMeeting);
+meetingsRouter.get('/meetings/:meetingId/audio-url', meetingsController.getAudioUrl);
 meetingsRouter.patch(
   '/meetings/:meetingId',
   requireMeetingEditor(),

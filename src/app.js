@@ -18,6 +18,7 @@ import { meetingIntelligenceRouter } from './modules/ai/meeting-intelligence/mee
 import { actionItemsRouter } from './modules/action-items/action-items.routes.js';
 import { dashboardRouter } from './modules/dashboard/dashboard.routes.js';
 import { notificationsRouter } from './modules/notifications/notifications.routes.js';
+import { searchRouter } from './modules/search/search.routes.js';
 
 export const app = express();
 
@@ -37,6 +38,7 @@ app.use('/api/v1', actionItemsRouter);
 app.use('/api/v1', meetingsRouter);
 app.use('/api/v1', dashboardRouter);
 app.use('/api/v1', notificationsRouter);
+app.use('/api/v1', searchRouter);
 
 app.get('/', (_req, res) => {
   res.status(200).json(

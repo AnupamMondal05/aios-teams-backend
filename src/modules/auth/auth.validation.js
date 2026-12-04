@@ -33,3 +33,14 @@ export const changePasswordSchema = z
     newPassword: passwordSchema
   })
   .strict();
+
+export const forgotPasswordSchema = z
+  .object({ email: z.email().max(320) })
+  .strict();
+
+export const resetPasswordSchema = z
+  .object({
+    token: z.string().min(32).max(256),
+    newPassword: passwordSchema
+  })
+  .strict();

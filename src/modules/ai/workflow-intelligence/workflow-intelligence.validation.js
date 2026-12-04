@@ -14,7 +14,8 @@ export const actionItemResponseSchema = z
               value === undefined || value === null ? value : new Date(value)
             ),
             priority: z.enum(['LOW', 'MEDIUM', 'HIGH']).default('MEDIUM'),
-            category: z.string().trim().max(100).nullable().optional()
+            category: z.string().trim().max(100).nullable().optional(),
+            confidence: z.number().min(0).max(1).nullable().optional()
           })
           .strict()
       )

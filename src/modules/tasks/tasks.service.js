@@ -182,6 +182,7 @@ export async function createTask({ projectId, userId, data }) {
 function buildTaskWhere({ userId, filters, projectId }) {
   const where = {
     team: { members: { some: { userId } } },
+    ...(filters.teamId ? { teamId: filters.teamId } : {}),
     ...(projectId ? { projectId } : {}),
     ...(!projectId && filters.projectId ? { projectId: filters.projectId } : {}),
     ...(filters.assigneeId ? { assigneeId: filters.assigneeId } : {}),
@@ -200,6 +201,14 @@ function buildTaskWhere({ userId, filters, projectId }) {
   if (filters.status) conditions.push({ status: filters.status });
   if (filters.pending) conditions.push({ status: { in: ['TODO', 'IN_PROGRESS'] } });
   if (filters.completed) conditions.push({ status: 'COMPLETED' });
+  if (filters.dueFrom || filters.dueTo) {
+    conditions.push({
+      dueDate: {
+        ...(filters.dueFrom ? { gte: filters.dueFrom } : {}),
+        ...(filters.dueTo ? { lte: filters.dueTo } : {})
+      }
+    });
+  }
   const now = new Date();
   if (filters.overdue) {
     conditions.push({ dueDate: { lt: now } }, { status: { not: 'COMPLETED' } });
@@ -222,6 +231,27 @@ function buildTaskWhere({ userId, filters, projectId }) {
 }
 
 export async function listTasks({ userId, filters, projectId }) {
+  if (!projectId && filters.teamId) {
+    const membership = await prisma.teamMember.findUnique({
+      where: { teamId_userId: { teamId: filters.teamId, userId } },
+      select: { id: true }
+    });
+    if (!membership) throw new ApiError(404, 'Team not found');
+  }
+  if (!projectId && filters.projectId) {
+    const project = await prisma.project.findUnique({
+      where: { id: filters.projectId },
+      select: { id: true, teamId: true }
+    });
+    if (!project || (filters.teamId && project.teamId !== filters.teamId)) {
+      throw new ApiError(404, 'Project not found');
+    }
+    const membership = await prisma.teamMember.findUnique({
+      where: { teamId_userId: { teamId: project.teamId, userId } },
+      select: { id: true }
+    });
+    if (!membership) throw new ApiError(404, 'Project not found');
+  }
   const where = buildTaskWhere({ userId, filters, projectId });
   const [tasks, total] = await prisma.$transaction([
     prisma.task.findMany({
@@ -238,6 +268,13 @@ export async function listTasks({ userId, filters, projectId }) {
   ]);
 
   return {
+    items: tasks,
+    meta: {
+      page: filters.page,
+      limit: filters.limit,
+      total,
+      totalPages: Math.ceil(total / filters.limit)
+    },
     tasks,
     pagination: {
       page: filters.page,
@@ -374,14 +411,24 @@ export async function updateTaskStatus(taskId, userId, status) {
   }
 }
 
-export async function updateTaskPosition(taskId, userId, requestedPosition) {
+export async function updateTaskPosition(taskId, userId, requestedPosition, requestedStatus) {
   try {
     return await prisma.$transaction(async (tx) => {
       const { task, membership } = await loadTaskForActor(tx, taskId, userId);
       assertCanEditTask(task, membership, userId);
 
+      const targetStatus = requestedStatus ?? task.status;
+      if (targetStatus !== task.status) {
+        const targetPosition = await nextPosition(tx, task.projectId, targetStatus);
+        await tx.task.update({
+          where: { id: taskId },
+          data: { status: targetStatus, position: targetPosition }
+        });
+        await reindexColumn(tx, task.projectId, task.status);
+      }
+
       const column = await tx.task.findMany({
-        where: { projectId: task.projectId, status: task.status, id: { not: taskId } },
+        where: { projectId: task.projectId, status: targetStatus, id: { not: taskId } },
         orderBy: [{ position: 'asc' }, { createdAt: 'asc' }, { id: 'asc' }],
         select: { id: true }
       });
@@ -406,8 +453,10 @@ export async function updateTaskPosition(taskId, userId, requestedPosition) {
           action: 'task.reordered',
           resourceType: 'task',
           resourceId: task.id,
-          summary: `Reordered task "${updated.title}"`,
-          metadata: { projectId: task.projectId, position: updated.position }
+          summary: targetStatus === task.status
+            ? `Reordered task "${updated.title}"`
+            : `Moved task "${updated.title}" to ${targetStatus}`,
+          metadata: { projectId: task.projectId, position: updated.position, status: targetStatus }
         },
         tx
       );

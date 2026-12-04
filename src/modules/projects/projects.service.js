@@ -7,6 +7,9 @@ const projectSelect = {
   teamId: true,
   name: true,
   description: true,
+  status: true,
+  startDate: true,
+  dueDate: true,
   createdById: true,
   createdAt: true,
   updatedAt: true
@@ -49,14 +52,16 @@ export async function createProject(teamId, createdById, data) {
 }
 
 export async function listProjects(teamId) {
-  return prisma.project.findMany({
+  const projects = await prisma.project.findMany({
     where: { teamId },
     orderBy: [{ name: 'asc' }, { createdAt: 'asc' }],
     select: {
       ...projectSelect,
+      team: { select: { _count: { select: { members: true } } } },
       _count: { select: { tasks: true, meetings: true } }
     }
   });
+  return addProjectMetrics(projects);
 }
 
 export async function getProject(projectId) {
@@ -64,13 +69,45 @@ export async function getProject(projectId) {
     where: { id: projectId },
     select: {
       ...projectSelect,
+      team: { select: { _count: { select: { members: true } } } },
       _count: { select: { tasks: true, meetings: true } }
     }
   });
   if (!project) {
     throw new ApiError(404, 'Project not found');
   }
-  return project;
+  return (await addProjectMetrics([project]))[0];
+}
+
+async function addProjectMetrics(projects) {
+  if (!projects.length) return [];
+  const grouped = await prisma.task.groupBy({
+    by: ['projectId', 'status'],
+    where: { projectId: { in: projects.map(({ id }) => id) } },
+    _count: { _all: true }
+  });
+  const totals = new Map();
+  for (const { projectId, status, _count } of grouped) {
+    const item = totals.get(projectId) ?? { total: 0, completed: 0 };
+    item.total += _count._all;
+    if (status === 'COMPLETED') item.completed += _count._all;
+    totals.set(projectId, item);
+  }
+  return projects.map(({ team, _count, ...project }) => {
+    const progress = totals.get(project.id) ?? { total: 0, completed: 0 };
+    return {
+      ...project,
+      taskCount: _count.tasks,
+      meetingCount: _count.meetings,
+      memberCount: team._count.members,
+      progress: {
+        ...progress,
+        percentComplete: progress.total === 0
+          ? 0
+          : Math.round((progress.completed / progress.total) * 100)
+      }
+    };
+  });
 }
 
 export async function updateProject(projectId, data, actorUserId) {

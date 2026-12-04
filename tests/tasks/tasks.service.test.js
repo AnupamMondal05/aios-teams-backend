@@ -29,6 +29,11 @@ const { createTask, listTasks, updateTaskPosition } =
 describe('tasks service', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    prisma.project.findUnique.mockResolvedValue({
+      id: 'query-project',
+      teamId: 'team-id'
+    });
+    prisma.teamMember.findUnique.mockResolvedValue({ id: 'membership-id' });
   });
 
   it('applies filters, pagination, sorting, and team membership scope', async () => {
@@ -80,6 +85,28 @@ describe('tasks service', () => {
     });
 
     expect(prisma.task.findMany.mock.calls[0][0].where.projectId).toBe('route-project');
+  });
+
+  it('hides a project filter from users outside its team', async () => {
+    prisma.project.findUnique.mockResolvedValue({
+      id: 'query-project',
+      teamId: 'other-team'
+    });
+    prisma.teamMember.findUnique.mockResolvedValue(null);
+
+    await expect(
+      listTasks({
+        userId: 'user-id',
+        filters: {
+          projectId: 'query-project',
+          page: 1,
+          limit: 20,
+          sortBy: 'createdAt',
+          sortOrder: 'desc'
+        }
+      })
+    ).rejects.toMatchObject({ statusCode: 404 });
+    expect(prisma.task.findMany).not.toHaveBeenCalled();
   });
 
   it('rejects an assignee outside the project team', async () => {

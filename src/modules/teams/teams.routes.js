@@ -9,8 +9,10 @@ import * as teamsController from './teams.controller.js';
 import {
   createInvitationSchema,
   createTeamSchema,
+  invitationParamsSchema,
   invitationActionSchema,
   memberParamsSchema,
+  teamInvitationParamsSchema,
   teamIdParamsSchema,
   updateMemberRoleSchema,
   updateTeamSchema
@@ -26,6 +28,23 @@ teamsRouter.post(
   validate(teamIdParamsSchema, 'params'),
   validate(invitationActionSchema),
   teamsController.respondToInvitation
+);
+teamsRouter.get(
+  '/invitations/me',
+  authenticate,
+  teamsController.listMyInvitations
+);
+teamsRouter.post(
+  '/invitations/:invitationId/accept',
+  authenticate,
+  validate(invitationParamsSchema, 'params'),
+  teamsController.respondToInvitationById
+);
+teamsRouter.post(
+  '/invitations/:invitationId/reject',
+  authenticate,
+  validate(invitationParamsSchema, 'params'),
+  teamsController.respondToInvitationById
 );
 teamsRouter.use(
   '/teams/:teamId',
@@ -47,6 +66,17 @@ teamsRouter.post(
   requireTeamRole('ADMIN', 'MANAGER'),
   validate(createInvitationSchema),
   teamsController.createInvitation
+);
+teamsRouter.get(
+  '/teams/:teamId/invitations',
+  requireTeamRole('ADMIN', 'MANAGER'),
+  teamsController.listTeamInvitations
+);
+teamsRouter.delete(
+  '/teams/:teamId/invitations/:invitationId',
+  validate(teamInvitationParamsSchema, 'params'),
+  requireTeamRole('ADMIN', 'MANAGER'),
+  teamsController.revokeInvitation
 );
 teamsRouter.delete(
   '/teams/:teamId/members/:userId',

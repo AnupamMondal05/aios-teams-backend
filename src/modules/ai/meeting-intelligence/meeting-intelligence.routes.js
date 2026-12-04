@@ -4,9 +4,16 @@ import { requireMeetingMember } from '../../../middleware/meeting-authorization.
 import { validate } from '../../../middleware/validate.js';
 import * as controller from './meeting-intelligence.controller.js';
 import { meetingParamsSchema } from '../../meetings/meetings.validation.js';
+import { summariesQuerySchema } from './meeting-intelligence.validation.js';
 
 export const meetingIntelligenceRouter = Router();
 
+meetingIntelligenceRouter.get(
+  '/summaries',
+  authenticate,
+  validate(summariesQuerySchema, 'query'),
+  controller.listSummaries
+);
 meetingIntelligenceRouter.post(
   '/meetings/:meetingId/ai/transcribe',
   authenticate,

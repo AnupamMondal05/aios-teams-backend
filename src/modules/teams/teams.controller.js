@@ -14,7 +14,10 @@ export const listTeams = asyncHandler(async (req, res) => {
 
 export const getTeam = asyncHandler(async (req, res) => {
   const team = await teamsService.getTeam(req.teamId);
-  res.status(200).json(new ApiResponse('Team retrieved', { team }));
+  res.status(200).json(new ApiResponse('Team retrieved', {
+    team,
+    permissions: { role: req.teamMembership.role }
+  }));
 });
 
 export const updateTeam = asyncHandler(async (req, res) => {
@@ -53,6 +56,41 @@ export const respondToInvitation = asyncHandler(async (req, res) => {
   const actionMessage =
     req.validated.body.action === 'accept' ? 'accepted' : 'rejected';
   res.status(200).json(new ApiResponse(`Invitation ${actionMessage} successfully`));
+});
+
+export const listMyInvitations = asyncHandler(async (req, res) => {
+  const invitations = await teamsService.listMyPendingInvitations(req.auth.user.email);
+  res.status(200).json(new ApiResponse('Pending invitations retrieved', { invitations }));
+});
+
+export const respondToInvitationById = asyncHandler(async (req, res) => {
+  const action = req.path.endsWith('/accept') ? 'accept' : 'reject';
+  await teamsService.respondToInvitationById({
+    invitationId: req.validated.params.invitationId,
+    userId: req.auth.userId,
+    email: req.auth.user.email,
+    action
+  });
+  res.status(200).json(new ApiResponse(
+    action === 'accept' ? 'Invitation accepted successfully' : 'Invitation rejected successfully'
+  ));
+});
+
+export const listTeamInvitations = asyncHandler(async (req, res) => {
+  const invitations = await teamsService.listTeamPendingInvitations(req.teamId);
+  res.status(200).json(new ApiResponse('Pending team invitations retrieved', {
+    invitations,
+    permissions: { role: req.teamMembership.role }
+  }));
+});
+
+export const revokeInvitation = asyncHandler(async (req, res) => {
+  await teamsService.revokeTeamInvitation(
+    req.teamId,
+    req.validated.params.invitationId,
+    req.teamMembership.role
+  );
+  res.status(200).json(new ApiResponse('Invitation revoked'));
 });
 
 export const removeMember = asyncHandler(async (req, res) => {

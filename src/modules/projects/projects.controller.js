@@ -8,17 +8,26 @@ export const createProject = asyncHandler(async (req, res) => {
     req.auth.userId,
     req.validated.body
   );
-  res.status(201).json(new ApiResponse('Project created successfully', { project }));
+  res.status(201).json(new ApiResponse('Project created successfully', {
+    project,
+    permissions: { role: req.teamMembership.role }
+  }));
 });
 
 export const listProjects = asyncHandler(async (req, res) => {
   const projects = await projectsService.listProjects(req.teamId);
-  res.status(200).json(new ApiResponse('Projects retrieved', { projects }));
+  res.status(200).json(new ApiResponse('Projects retrieved', {
+    projects,
+    permissions: { role: req.teamMembership.role }
+  }));
 });
 
 export const getProject = asyncHandler(async (req, res) => {
   const project = await projectsService.getProject(req.projectId);
-  res.status(200).json(new ApiResponse('Project retrieved', { project }));
+  res.status(200).json(new ApiResponse('Project retrieved', {
+    project,
+    permissions: { role: req.teamMembership.role }
+  }));
 });
 
 export const updateProject = asyncHandler(async (req, res) => {

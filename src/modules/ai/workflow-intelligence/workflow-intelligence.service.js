@@ -24,6 +24,7 @@ const actionItemSelect = {
   deadline: true,
   priority: true,
   category: true,
+  confidence: true,
   status: true,
   convertedTaskId: true,
   createdAt: true,
@@ -91,6 +92,7 @@ export async function extractMeetingActions(meetingId) {
               deadline: item.deadline,
               priority: item.priority,
               category: item.category,
+              confidence: item.confidence,
               status: 'PENDING'
             },
             select: actionItemSelect
@@ -114,7 +116,82 @@ export async function listMeetingActionItems(meetingId) {
   });
 }
 
-async function updatePendingActionItem(actionItemId, status) {
+export async function listActionItems(userId, filters) {
+  const memberships = await prisma.teamMember.findMany({
+    where: { userId, ...(filters.teamId ? { teamId: filters.teamId } : {}) },
+    select: { teamId: true }
+  });
+  const teamIds = memberships.map(({ teamId }) => teamId);
+  if (filters.teamId && teamIds.length === 0) throw new ApiError(404, 'Team not found');
+  if (filters.meetingId) {
+    const meeting = await prisma.meeting.findFirst({
+      where: { id: filters.meetingId, teamId: { in: teamIds } },
+      select: { id: true }
+    });
+    if (!meeting) throw new ApiError(404, 'Meeting not found');
+  }
+  if (filters.projectId) {
+    const project = await prisma.project.findFirst({
+      where: { id: filters.projectId, teamId: { in: teamIds } },
+      select: { id: true }
+    });
+    if (!project) throw new ApiError(404, 'Project not found');
+  }
+  const where = {
+    teamId: { in: teamIds },
+    ...(filters.status ? { status: filters.status } : {}),
+    ...(filters.meetingId ? { meetingId: filters.meetingId } : {}),
+    ...(filters.projectId ? { meeting: { projectId: filters.projectId } } : {})
+  };
+  const [items, total] = await prisma.$transaction([
+    prisma.actionItem.findMany({
+      where,
+      orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+      skip: (filters.page - 1) * filters.limit,
+      take: filters.limit,
+      select: actionItemSelect
+    }),
+    prisma.actionItem.count({ where })
+  ]);
+  const meta = {
+    page: filters.page,
+    limit: filters.limit,
+    total,
+    totalPages: Math.ceil(total / filters.limit)
+  };
+  return { items, meta, actionItems: items, pagination: meta };
+}
+
+export async function updatePendingActionItem(actionItemId, data) {
+  const existing = await prisma.actionItem.findUnique({
+    where: { id: actionItemId },
+    select: { id: true, teamId: true, status: true }
+  });
+  if (!existing) throw new ApiError(404, 'Action item not found');
+  if (existing.status !== 'PENDING') {
+    throw new ApiError(409, 'Only pending action items can be edited');
+  }
+  if (Object.hasOwn(data, 'assigneeId') && data.assigneeId) {
+    const membership = await prisma.teamMember.findUnique({
+      where: { teamId_userId: { teamId: existing.teamId, userId: data.assigneeId } },
+      select: { id: true }
+    });
+    if (!membership) throw new ApiError(400, 'Assignee must be a member of the meeting team');
+  }
+  const updateData = {
+    ...data,
+    ...(Object.hasOwn(data, 'title') ? { suggestedTitle: data.title } : {})
+  };
+  delete updateData.title;
+  const changed = await prisma.actionItem.updateMany({
+    where: { id: actionItemId, status: 'PENDING' },
+    data: updateData
+  });
+  if (changed.count !== 1) throw new ApiError(409, 'Only pending action items can be edited');
+  return prisma.actionItem.findUnique({ where: { id: actionItemId }, select: actionItemSelect });
+}
+
+async function updatePendingActionItemStatus(actionItemId, status) {
   const updated = await prisma.actionItem.updateMany({
     where: { id: actionItemId, status: 'PENDING', convertedTaskId: null },
     data: { status }
@@ -129,11 +206,11 @@ async function updatePendingActionItem(actionItemId, status) {
 }
 
 export async function approveActionItem(actionItemId) {
-  return updatePendingActionItem(actionItemId, 'APPROVED');
+  return updatePendingActionItemStatus(actionItemId, 'APPROVED');
 }
 
 export async function rejectActionItem(actionItemId) {
-  return updatePendingActionItem(actionItemId, 'REJECTED');
+  return updatePendingActionItemStatus(actionItemId, 'REJECTED');
 }
 
 export async function convertActionItemToTask(actionItemId, userId) {

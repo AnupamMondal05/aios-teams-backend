@@ -13,3 +13,12 @@ export const userIdParamsSchema = z
     id: z.uuid()
   })
   .strict();
+
+export const notificationPreferencesSchema = z
+  .object({
+    emailOnAssignment: z.boolean(),
+    emailOnDeadline: z.boolean(),
+    emailOnMeetingSummary: z.boolean(),
+    emailOnInvitation: z.boolean()
+  })
+  .strict();

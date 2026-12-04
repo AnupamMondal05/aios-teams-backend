@@ -1,6 +1,14 @@
 import { z } from 'zod';
 import { ApiError } from '../../../utils/ApiError.js';
 
+export const summariesQuerySchema = z
+  .object({
+    teamId: z.uuid().optional(),
+    page: z.coerce.number().int().min(1).default(1),
+    limit: z.coerce.number().int().min(1).max(100).default(20)
+  })
+  .strict();
+
 export const transcriptionResponseSchema = z
   .object({
     transcript: z.string().trim().min(1).max(2_000_000),

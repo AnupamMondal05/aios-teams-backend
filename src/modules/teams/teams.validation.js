@@ -2,6 +2,10 @@ import { z } from 'zod';
 
 export const teamIdParamsSchema = z.object({ teamId: z.uuid() }).strict();
 export const memberParamsSchema = z.object({ teamId: z.uuid(), userId: z.uuid() }).strict();
+export const invitationParamsSchema = z.object({ invitationId: z.uuid() }).strict();
+export const teamInvitationParamsSchema = z
+  .object({ teamId: z.uuid(), invitationId: z.uuid() })
+  .strict();
 
 export const createTeamSchema = z
   .object({

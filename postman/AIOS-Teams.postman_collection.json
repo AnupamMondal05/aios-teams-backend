@@ -9,12 +9,15 @@
     "bearer": [{ "key": "token", "value": "{{accessToken}}", "type": "string" }]
   },
   "variable": [
-    { "key": "baseUrl", "value": "http://localhost:3000/api/v1" },
+    { "key": "baseUrl", "value": "http://localhost:5000/api/v1" },
     { "key": "teamId", "value": "" },
     { "key": "projectId", "value": "" },
     { "key": "taskId", "value": "" },
     { "key": "meetingId", "value": "" },
-    { "key": "notificationId", "value": "" }
+    { "key": "notificationId", "value": "" },
+    { "key": "invitationId", "value": "" },
+    { "key": "actionItemId", "value": "" },
+    { "key": "resetToken", "value": "" }
   ],
   "item": [
     {
@@ -40,6 +43,10 @@
           },
           "event": [{ "listen": "test", "script": { "exec": ["if (pm.response.code === 200) { pm.environment.set('accessToken', pm.response.json().data.accessToken); }"] } }]
         },
+        { "name": "Forgot password", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{email}}\"\n}" }, "url": "{{baseUrl}}/auth/forgot-password" } },
+        { "name": "Reset password", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"token\": \"{{resetToken}}\",\n  \"newPassword\": \"{{newPassword}}\"\n}" }, "url": "{{baseUrl}}/auth/reset-password" } },
+        { "name": "Refresh access token", "request": { "method": "POST", "url": "{{baseUrl}}/auth/refresh" }, "event": [{ "listen": "test", "script": { "exec": ["if (pm.response.code === 200) { pm.environment.set('accessToken', pm.response.json().data.accessToken); }"] } }] },
+        { "name": "Logout", "request": { "method": "POST", "url": "{{baseUrl}}/auth/logout" } },
         { "name": "Current user", "request": { "method": "GET", "url": "{{baseUrl}}/auth/me" } },
         { "name": "Health", "request": { "method": "GET", "url": "{{baseUrl}}/health", "auth": { "type": "noauth" } } }
       ]
@@ -49,6 +56,8 @@
       "item": [
         { "name": "Get profile", "request": { "method": "GET", "url": "{{baseUrl}}/users/me" } },
         { "name": "Update profile", "request": { "method": "PATCH", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"name\": \"Updated name\"\n}" }, "url": "{{baseUrl}}/users/me" } },
+        { "name": "Get notification preferences", "request": { "method": "GET", "url": "{{baseUrl}}/users/me/preferences" } },
+        { "name": "Update notification preferences", "request": { "method": "PATCH", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"emailOnAssignment\": true,\n  \"emailOnDeadline\": true,\n  \"emailOnMeetingSummary\": true,\n  \"emailOnInvitation\": true\n}" }, "url": "{{baseUrl}}/users/me/preferences" } },
         { "name": "Change password", "request": { "method": "PATCH", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"currentPassword\": \"{{password}}\",\n  \"newPassword\": \"{{newPassword}}\"\n}" }, "url": "{{baseUrl}}/users/change-password" } },
         { "name": "My teams", "request": { "method": "GET", "url": "{{baseUrl}}/users/me/teams" } },
         { "name": "My tasks", "request": { "method": "GET", "url": "{{baseUrl}}/users/me/tasks" } }
@@ -66,13 +75,18 @@
       "name": "Invitations",
       "item": [
         { "name": "Invite member", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"email\": \"{{inviteEmail}}\",\n  \"role\": \"MEMBER\"\n}" }, "url": "{{baseUrl}}/teams/{{teamId}}/invitations" } },
+        { "name": "My pending invitations", "request": { "method": "GET", "url": "{{baseUrl}}/invitations/me" } },
+        { "name": "Team pending invitations", "request": { "method": "GET", "url": "{{baseUrl}}/teams/{{teamId}}/invitations" } },
+        { "name": "Accept invitation by ID", "request": { "method": "POST", "url": "{{baseUrl}}/invitations/{{invitationId}}/accept" } },
+        { "name": "Reject invitation by ID", "request": { "method": "POST", "url": "{{baseUrl}}/invitations/{{invitationId}}/reject" } },
+        { "name": "Revoke invitation", "request": { "method": "DELETE", "url": "{{baseUrl}}/teams/{{teamId}}/invitations/{{invitationId}}" } },
         { "name": "Accept invitation", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"token\": \"{{invitationToken}}\",\n  \"action\": \"accept\"\n}" }, "url": "{{baseUrl}}/teams/{{teamId}}/invitations/accept" } }
       ]
     },
     {
       "name": "Projects",
       "item": [
-        { "name": "Create project", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"name\": \"Launch\"\n}" }, "url": "{{baseUrl}}/teams/{{teamId}}/projects" } },
+        { "name": "Create project", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"name\": \"Launch\",\n  \"description\": \"Product launch workspace\",\n  \"status\": \"ACTIVE\",\n  \"startDate\": \"2030-01-01T00:00:00.000Z\",\n  \"dueDate\": \"2030-02-01T00:00:00.000Z\"\n}" }, "url": "{{baseUrl}}/teams/{{teamId}}/projects" } },
         { "name": "List projects", "request": { "method": "GET", "url": "{{baseUrl}}/teams/{{teamId}}/projects" } },
         { "name": "Project progress", "request": { "method": "GET", "url": "{{baseUrl}}/projects/{{projectId}}/progress" } }
       ]
@@ -82,6 +96,8 @@
       "item": [
         { "name": "Create task", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"title\": \"Prepare launch plan\",\n  \"priority\": \"HIGH\",\n  \"dueDate\": \"{{dueDate}}\"\n}" }, "url": "{{baseUrl}}/projects/{{projectId}}/tasks" } },
         { "name": "List tasks", "request": { "method": "GET", "url": "{{baseUrl}}/tasks?page=1&limit=20" } },
+        { "name": "Filter tasks", "request": { "method": "GET", "url": "{{baseUrl}}/tasks?teamId={{teamId}}&projectId={{projectId}}&status=TODO&priority=HIGH&overdue=false&page=1&limit=20&sortBy=dueDate&sortOrder=asc" } },
+        { "name": "Move task (Kanban)", "request": { "method": "PATCH", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"status\": \"IN_PROGRESS\",\n  \"position\": 0\n}" }, "url": "{{baseUrl}}/tasks/{{taskId}}/position" } },
         { "name": "Update task status", "request": { "method": "PATCH", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"status\": \"IN_PROGRESS\"\n}" }, "url": "{{baseUrl}}/tasks/{{taskId}}/status" } }
       ]
     },
@@ -89,6 +105,8 @@
       "name": "Meetings",
       "item": [
         { "name": "Create meeting", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"title\": \"Weekly planning\",\n  \"scheduledAt\": \"{{scheduledAt}}\",\n  \"duration\": 30\n}" }, "url": "{{baseUrl}}/projects/{{projectId}}/meetings" } },
+        { "name": "List meetings", "request": { "method": "GET", "url": "{{baseUrl}}/meetings?teamId={{teamId}}&projectId={{projectId}}&upcoming=true&page=1&limit=20" } },
+        { "name": "Get meeting audio URL", "request": { "method": "GET", "url": "{{baseUrl}}/meetings/{{meetingId}}/audio-url" } },
         { "name": "Upload audio (select multipart file)", "request": { "method": "POST", "body": { "mode": "formdata", "formdata": [{ "key": "audio", "type": "file", "src": "" }] }, "url": "{{baseUrl}}/meetings/{{meetingId}}/audio" } }
       ]
     },
@@ -96,15 +114,20 @@
       "name": "AI Meeting Intelligence",
       "item": [
         { "name": "Submit transcript", "request": { "method": "POST", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"content\": \"Discussed milestones, owners, and next steps.\",\n  \"language\": \"en\"\n}" }, "url": "{{baseUrl}}/meetings/{{meetingId}}/transcripts" } },
+        { "name": "Transcribe meeting", "request": { "method": "POST", "url": "{{baseUrl}}/meetings/{{meetingId}}/ai/transcribe" } },
         { "name": "Summarize meeting (mock or configured provider)", "request": { "method": "POST", "url": "{{baseUrl}}/meetings/{{meetingId}}/ai/summarize" } },
-        { "name": "AI status", "request": { "method": "GET", "url": "{{baseUrl}}/meetings/{{meetingId}}/ai/status" } }
+        { "name": "AI status", "request": { "method": "GET", "url": "{{baseUrl}}/meetings/{{meetingId}}/ai/status" } },
+        { "name": "List recent summaries", "request": { "method": "GET", "url": "{{baseUrl}}/summaries?teamId={{teamId}}&page=1&limit=20" } }
       ]
     },
     {
       "name": "Action Items",
       "item": [
         { "name": "Extract action items", "request": { "method": "POST", "url": "{{baseUrl}}/meetings/{{meetingId}}/ai/extract-actions" } },
+        { "name": "List action items", "request": { "method": "GET", "url": "{{baseUrl}}/action-items?teamId={{teamId}}&projectId={{projectId}}&meetingId={{meetingId}}&status=PENDING&page=1&limit=20" } },
+        { "name": "Edit pending action item", "request": { "method": "PATCH", "header": [{ "key": "Content-Type", "value": "application/json" }], "body": { "mode": "raw", "raw": "{\n  \"title\": \"Confirm launch owner\",\n  \"priority\": \"HIGH\",\n  \"category\": \"Planning\"\n}" }, "url": "{{baseUrl}}/action-items/{{actionItemId}}" } },
         { "name": "Approve action item", "request": { "method": "POST", "url": "{{baseUrl}}/action-items/{{actionItemId}}/approve" } },
+        { "name": "Reject action item", "request": { "method": "POST", "url": "{{baseUrl}}/action-items/{{actionItemId}}/reject" } },
         { "name": "Convert approved item to task", "request": { "method": "POST", "url": "{{baseUrl}}/action-items/{{actionItemId}}/convert-to-task" } }
       ]
     },
@@ -112,9 +135,16 @@
       "name": "Dashboard",
       "item": [
         { "name": "Overview", "request": { "method": "GET", "url": "{{baseUrl}}/dashboard/overview?teamId={{teamId}}" } },
+        { "name": "Tasks", "request": { "method": "GET", "url": "{{baseUrl}}/dashboard/tasks?teamId={{teamId}}&page=1&limit=20" } },
         { "name": "Team productivity", "request": { "method": "GET", "url": "{{baseUrl}}/dashboard/team-productivity?teamId={{teamId}}" } },
         { "name": "Upcoming deadlines", "request": { "method": "GET", "url": "{{baseUrl}}/dashboard/upcoming-deadlines?teamId={{teamId}}" } },
         { "name": "Recent activities", "request": { "method": "GET", "url": "{{baseUrl}}/dashboard/recent-activities?teamId={{teamId}}" } }
+      ]
+    },
+    {
+      "name": "Search",
+      "item": [
+        { "name": "Search workspace", "request": { "method": "GET", "url": "{{baseUrl}}/search?q=launch&teamId={{teamId}}" } }
       ]
     },
     {
@@ -123,7 +153,8 @@
         { "name": "List notifications", "request": { "method": "GET", "url": "{{baseUrl}}/notifications?page=1&limit=20&unreadOnly=false" } },
         { "name": "Unread count", "request": { "method": "GET", "url": "{{baseUrl}}/notifications/unread-count" } },
         { "name": "Mark read", "request": { "method": "PATCH", "url": "{{baseUrl}}/notifications/{{notificationId}}/read" } },
-        { "name": "Mark all read", "request": { "method": "PATCH", "url": "{{baseUrl}}/notifications/read-all" } }
+        { "name": "Mark all read", "request": { "method": "PATCH", "url": "{{baseUrl}}/notifications/read-all" } },
+        { "name": "Delete notification", "request": { "method": "DELETE", "url": "{{baseUrl}}/notifications/{{notificationId}}" } }
       ]
     }
   ]

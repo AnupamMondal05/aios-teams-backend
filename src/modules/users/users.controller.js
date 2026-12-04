@@ -12,6 +12,19 @@ export const updateMe = asyncHandler(async (req, res) => {
   res.status(200).json(new ApiResponse('Profile updated successfully', { user }));
 });
 
+export const getPreferences = asyncHandler(async (req, res) => {
+  const preferences = await usersService.getNotificationPreferences(req.auth.userId);
+  res.status(200).json(new ApiResponse('Notification preferences retrieved', { preferences }));
+});
+
+export const updatePreferences = asyncHandler(async (req, res) => {
+  const preferences = await usersService.updateNotificationPreferences(
+    req.auth.userId,
+    req.validated.body
+  );
+  res.status(200).json(new ApiResponse('Notification preferences updated', { preferences }));
+});
+
 export const getUser = asyncHandler(async (req, res) => {
   const user = await usersService.getUserById(req.auth.userId, req.validated.params.id);
   res.status(200).json(new ApiResponse('User retrieved', { user }));

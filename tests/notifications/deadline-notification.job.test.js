@@ -27,20 +27,22 @@ describe('deadline notification job', () => {
       assigneeId: 'user-id'
     }));
     prisma.task.findMany.mockImplementation(async ({ where, cursor }) => {
-      if (where.dueDate.lt) {
-        return cursor ? [] : firstBatch;
+      if (!cursor) return firstBatch;
+      if (cursor.id === 'task-499') {
+        return [{
+          id: 'upcoming-task',
+          title: 'Upcoming task',
+          dueDate: new Date(Date.now() + 60_000),
+          assigneeId: 'user-id'
+        }];
       }
-      return [{
-        id: 'upcoming-task',
-        title: 'Upcoming task',
-        dueDate: new Date(Date.now() + 60_000),
-        assigneeId: 'user-id'
-      }];
+      return [];
     });
 
     await checkDeadlineNotifications();
 
-    expect(prisma.task.findMany).toHaveBeenCalledTimes(3);
+    expect(prisma.task.findMany).toHaveBeenCalledTimes(2);
+    expect(prisma.task.findMany.mock.calls[0][0].where.OR).toHaveLength(2);
     expect(createDeadlineNotification).toHaveBeenCalledTimes(501);
     expect(createDeadlineNotification).toHaveBeenCalledWith(
       expect.objectContaining({ taskId: 'task-0', overdue: true })

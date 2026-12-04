@@ -252,6 +252,43 @@ export async function getMeetingSummary(meetingId) {
   return summary;
 }
 
+export async function listRecentSummaries(userId, { teamId, page, limit }) {
+  const memberships = await prisma.teamMember.findMany({
+    where: { userId, ...(teamId ? { teamId } : {}) },
+    select: { teamId: true }
+  });
+  const teamIds = memberships.map(({ teamId: memberTeamId }) => memberTeamId);
+  if (teamId && teamIds.length === 0) throw new ApiError(404, 'Team not found');
+  const where = { meeting: { teamId: { in: teamIds } } };
+  const [items, total] = await prisma.$transaction([
+    prisma.meetingSummary.findMany({
+      where,
+      orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
+      skip: (page - 1) * limit,
+      take: limit,
+      select: {
+        id: true,
+        meetingId: true,
+        version: true,
+        content: true,
+        keyPoints: true,
+        processingStatus: true,
+        createdAt: true,
+        meeting: {
+          select: {
+            title: true,
+            teamId: true,
+            project: { select: { id: true, name: true } }
+          }
+        }
+      }
+    }),
+    prisma.meetingSummary.count({ where })
+  ]);
+  const meta = { page, limit, total, totalPages: Math.ceil(total / limit) };
+  return { items, meta, pagination: meta };
+}
+
 export async function getMeetingAiStatus(meetingId) {
   const [meeting, transcript, summary, actionItemCount] = await Promise.all([
     prisma.meeting.findUnique({

@@ -33,6 +33,13 @@ enum MeetingStatus {
   CANCELLED
 }
 
+enum ProjectStatus {
+  ACTIVE
+  ON_HOLD
+  COMPLETED
+  ARCHIVED
+}
+
 enum AIProcessingStatus {
   PENDING
   PROCESSING
@@ -61,6 +68,7 @@ model User {
   passwordHash          String               @db.VarChar(255)
   name                  String               @db.VarChar(120)
   avatarUrl             String?
+  notificationPreferences Json                @default("{}")
   createdTeams          Team[]               @relation("TeamCreator")
   memberships           TeamMember[]
   invitationsSent       TeamInvitation[]     @relation("InvitationCreator")
@@ -74,6 +82,7 @@ model User {
   notifications         Notification[]
   auditLogs             AuditLog[]
   sessions              Session[]
+  passwordResetTokens   PasswordResetToken[]
   createdAt             DateTime             @default(now())
   updatedAt             DateTime             @updatedAt
 
@@ -143,6 +152,9 @@ model Project {
   teamId      String    @db.Uuid
   name        String    @db.VarChar(160)
   description String?   @db.Text
+  status      ProjectStatus @default(ACTIVE)
+  startDate   DateTime?
+  dueDate     DateTime?
   createdById String    @db.Uuid
   team        Team      @relation(fields: [teamId], references: [id], onDelete: Cascade)
   createdBy   User      @relation("ProjectCreator", fields: [createdById], references: [id], onDelete: Restrict)
@@ -155,6 +167,8 @@ model Project {
   @@unique([teamId, name])
   @@index([teamId])
   @@index([createdById])
+  @@index([teamId, status])
+  @@index([dueDate])
 }
 
 model Task {
@@ -185,6 +199,7 @@ model Task {
   @@index([status])
   @@index([dueDate])
   @@index([projectId, status, position])
+  @@index([teamId, status, dueDate])
 }
 
 model Meeting {
@@ -220,6 +235,7 @@ model Meeting {
   @@index([status])
   @@index([scheduledAt])
   @@index([processingStatus])
+  @@index([teamId, status, scheduledAt])
 }
 
 model MeetingParticipant {
@@ -249,6 +265,7 @@ model Transcript {
   @@unique([meetingId, version])
   @@index([meetingId])
   @@index([processingStatus])
+  @@index([createdAt])
 }
 
 model MeetingSummary {
@@ -277,6 +294,7 @@ model ActionItem {
   deadline        DateTime?
   priority        Priority         @default(MEDIUM)
   category        String?          @db.VarChar(100)
+  confidence      Float?
   status          ActionItemStatus @default(PENDING)
   convertedTaskId String?          @unique @db.Uuid
   team            Team             @relation(fields: [teamId], references: [id], onDelete: Cascade)
@@ -291,6 +309,7 @@ model ActionItem {
   @@index([assigneeId])
   @@index([status])
   @@index([deadline])
+  @@index([teamId, status, createdAt])
 }
 
 model Notification {
@@ -363,4 +382,17 @@ model RefreshToken {
   @@index([sessionId])
   @@index([expiresAt])
   @@index([revokedAt])
+}
+
+model PasswordResetToken {
+  id        String    @id @default(uuid()) @db.Uuid
+  userId    String    @db.Uuid
+  tokenHash String    @unique @db.VarChar(128)
+  expiresAt DateTime
+  usedAt    DateTime?
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  createdAt DateTime  @default(now())
+
+  @@index([userId])
+  @@index([expiresAt])
 }

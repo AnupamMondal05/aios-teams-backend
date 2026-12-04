@@ -9,7 +9,8 @@ export const dashboardQuerySchema = z
     from: dateTime.optional(),
     to: dateTime.optional(),
     page: z.coerce.number().int().min(1).default(1),
-    limit: z.coerce.number().int().min(1).max(100).default(20)
+    limit: z.coerce.number().int().min(1).max(100).default(20),
+    weeks: z.coerce.number().int().min(1).max(52).default(8)
   })
   .strict()
   .refine((value) => !value.from || !value.to || value.from <= value.to, {

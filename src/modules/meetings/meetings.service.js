@@ -117,6 +117,73 @@ export async function listProjectMeetings(projectId) {
   return meetings.map((meeting) => serializeMeeting(meeting));
 }
 
+export async function listMeetings(userId, filters) {
+  const memberships = await prisma.teamMember.findMany({
+    where: {
+      userId,
+      ...(filters.teamId ? { teamId: filters.teamId } : {})
+    },
+    select: { teamId: true, role: true }
+  });
+  const teamIds = memberships.map(({ teamId }) => teamId);
+  const teamRoles = new Map(memberships.map(({ teamId, role }) => [teamId, role]));
+  if (filters.teamId && teamIds.length === 0) throw new ApiError(404, 'Team not found');
+  if (filters.projectId) {
+    const project = await prisma.project.findFirst({
+      where: { id: filters.projectId, teamId: { in: teamIds } },
+      select: { id: true }
+    });
+    if (!project) throw new ApiError(404, 'Project not found');
+  }
+  if (teamIds.length === 0) {
+    return { items: [], meta: { page: filters.page, limit: filters.limit, total: 0, totalPages: 0 }, meetings: [], pagination: { page: filters.page, limit: filters.limit, total: 0, totalPages: 0 } };
+  }
+  const now = new Date();
+  const lowerBounds = [
+    filters.from,
+    ...(filters.upcoming === true ? [now] : [])
+  ].filter(Boolean);
+  const scheduledAt = {
+    ...(lowerBounds.length
+      ? { gte: new Date(Math.max(...lowerBounds.map((date) => date.getTime()))) }
+      : {}),
+    ...(filters.to ? { lte: filters.to } : {}),
+    ...(filters.upcoming === false ? { lt: now } : {})
+  };
+  const where = {
+    teamId: { in: teamIds },
+    ...(filters.projectId ? { projectId: filters.projectId } : {}),
+    ...(filters.status ? { status: filters.status } : {}),
+    ...(Object.keys(scheduledAt).length ? { scheduledAt } : {})
+  };
+  const [meetings, total] = await prisma.$transaction([
+    prisma.meeting.findMany({
+      where,
+      orderBy: [{ scheduledAt: filters.upcoming === false ? 'desc' : 'asc' }, { id: 'asc' }],
+      skip: (filters.page - 1) * filters.limit,
+      take: filters.limit,
+      select: meetingWithRelationsSelect
+    }),
+    prisma.meeting.count({ where })
+  ]);
+  const items = meetings.map((meeting) => ({
+    ...serializeMeeting(meeting),
+    permissions: { role: teamRoles.get(meeting.teamId) }
+  }));
+  const meta = { page: filters.page, limit: filters.limit, total, totalPages: Math.ceil(total / filters.limit) };
+  return { items, meta, meetings: items, pagination: meta };
+}
+
+export async function getMeetingAudioUrl(meetingId) {
+  const meeting = await prisma.meeting.findUnique({
+    where: { id: meetingId },
+    select: { storagePath: true }
+  });
+  if (!meeting) throw new ApiError(404, 'Meeting not found');
+  if (!meeting.storagePath) throw new ApiError(404, 'Meeting audio not found');
+  return createSignedAudioUrl(meeting.storagePath);
+}
+
 export async function getMeeting(meetingId) {
   const meeting = await prisma.meeting.findUnique({
     where: { id: meetingId },

@@ -1,5 +1,5 @@
 import bcrypt from 'bcryptjs';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { prisma } from '../../config/database.js';
 import { env } from '../../config/env.js';
 import { ApiError } from '../../utils/ApiError.js';
@@ -8,6 +8,7 @@ import {
   generateAccessToken,
   hashRefreshToken
 } from '../../utils/generateToken.js';
+import { sendPasswordReset } from '../../services/email.service.js';
 
 const PASSWORD_ROUNDS = 12;
 
@@ -222,6 +223,92 @@ export async function logout(refreshToken) {
   if (storedToken) {
     await revokeSession(storedToken.sessionId);
   }
+}
+
+function hashPasswordResetToken(token) {
+  return createHash('sha256').update(token).digest('hex');
+}
+
+export async function requestPasswordReset(email) {
+  const user = await prisma.user.findUnique({
+    where: { email: email.trim().toLowerCase() },
+    select: { id: true, email: true }
+  });
+  if (!user) return;
+
+  const token = randomBytes(32).toString('base64url');
+  const tokenHash = hashPasswordResetToken(token);
+  const expiresAt = new Date(Date.now() + 60 * 60 * 1000);
+  await prisma.$transaction(async (tx) => {
+    await tx.passwordResetToken.updateMany({
+      where: { userId: user.id, usedAt: null },
+      data: { usedAt: new Date() }
+    });
+    await tx.passwordResetToken.create({
+      data: { userId: user.id, tokenHash, expiresAt }
+    });
+  });
+
+  const resetUrl = new URL('/reset-password', `${env.APP_BASE_URL.replace(/\/+$/, '')}/`);
+  resetUrl.searchParams.set('token', token);
+  try {
+    await sendPasswordReset({ to: user.email, resetUrl: resetUrl.toString(), expiresAt });
+  } catch (error) {
+    console.error(`Password reset email delivery failed (${error?.name || 'Error'}).`);
+    await prisma.passwordResetToken.updateMany({
+      where: { tokenHash, usedAt: null },
+      data: { usedAt: new Date() }
+    });
+  }
+}
+
+export async function resetPassword({ token, newPassword }) {
+  const tokenHash = hashPasswordResetToken(token);
+  const now = new Date();
+  const passwordHash = await bcrypt.hash(newPassword, PASSWORD_ROUNDS);
+  await prisma.$transaction(async (tx) => {
+    const resetToken = await tx.passwordResetToken.findUnique({
+      where: { tokenHash },
+      select: { id: true, userId: true, expiresAt: true, usedAt: true }
+    });
+    if (!resetToken || resetToken.usedAt || resetToken.expiresAt <= now) {
+      throw new ApiError(400, 'Password reset link is invalid or expired');
+    }
+
+    const claimed = await tx.passwordResetToken.updateMany({
+      where: {
+        id: resetToken.id,
+        usedAt: null,
+        expiresAt: { gt: now }
+      },
+      data: { usedAt: now }
+    });
+    if (claimed.count !== 1) {
+      throw new ApiError(400, 'Password reset link is invalid or expired');
+    }
+
+    await tx.user.update({
+      where: { id: resetToken.userId },
+      data: { passwordHash }
+    });
+    const sessions = await tx.session.findMany({
+      where: { userId: resetToken.userId },
+      select: { id: true }
+    });
+    const sessionIds = sessions.map(({ id }) => id);
+    await tx.session.updateMany({
+      where: { id: { in: sessionIds }, revokedAt: null },
+      data: { revokedAt: now }
+    });
+    await tx.refreshToken.updateMany({
+      where: { sessionId: { in: sessionIds }, revokedAt: null },
+      data: { revokedAt: now }
+    });
+    await tx.passwordResetToken.updateMany({
+      where: { userId: resetToken.userId, usedAt: null },
+      data: { usedAt: now }
+    });
+  });
 }
 
 export async function changePassword(userId, { currentPassword, newPassword }) {

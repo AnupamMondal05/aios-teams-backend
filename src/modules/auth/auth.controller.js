@@ -92,3 +92,15 @@ export const changePassword = asyncHandler(async (req, res) => {
   clearRefreshCookie(res);
   res.status(200).json(new ApiResponse('Password changed; sign in again to continue'));
 });
+
+export const forgotPassword = asyncHandler(async (req, res) => {
+  await authService.requestPasswordReset(req.validated.body.email);
+  res.status(200).json(
+    new ApiResponse('If an account exists for that email, password reset instructions have been sent')
+  );
+});
+
+export const resetPassword = asyncHandler(async (req, res) => {
+  await authService.resetPassword(req.validated.body);
+  res.status(200).json(new ApiResponse('Password reset successfully; sign in with your new password'));
+});

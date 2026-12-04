@@ -33,3 +33,20 @@ export async function sendTeamInvitation({ to, teamName, inviterName, inviteUrl,
     expiresAt: expiresAt.toISOString()
   });
 }
+
+export async function sendPasswordReset({ to, resetUrl, expiresAt }) {
+  const subject = 'Reset your AIOS Teams password';
+  const text = `Use this link to reset your password: ${resetUrl}\nThis link expires at ${expiresAt.toISOString()}.`;
+
+  if (smtpTransport) {
+    await smtpTransport.sendMail({ from: env.SMTP_FROM, to, subject, text });
+    return;
+  }
+
+  console.info('Password reset email (console adapter)', {
+    to,
+    subject,
+    ...(env.NODE_ENV === 'development' ? { resetUrl } : {}),
+    expiresAt: expiresAt.toISOString()
+  });
+}

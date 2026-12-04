@@ -15,8 +15,11 @@ vi.mock('../../src/config/database.js', () => ({
     meetingSummary: {
       aggregate: vi.fn(),
       create: vi.fn(),
-      findFirst: vi.fn()
+      findFirst: vi.fn(),
+      findMany: vi.fn(),
+      count: vi.fn()
     },
+    teamMember: { findMany: vi.fn() },
     meetingParticipant: {
       findMany: vi.fn()
     },
@@ -44,7 +47,7 @@ const { createSignedAudioUrl } = await import('../../src/services/storage.servic
 const { createNotification } = await import('../../src/services/notification.service.js');
 const { transcribeAudio, summarizeTranscript } =
   await import('../../src/integrations/ai-meeting.client.js');
-const { summarizeMeeting, transcribeMeeting } =
+const { summarizeMeeting, transcribeMeeting, listRecentSummaries } =
   await import('../../src/modules/ai/meeting-intelligence/meeting-intelligence.service.js');
 
 function createTransaction() {
@@ -133,6 +136,7 @@ describe('meeting intelligence service', () => {
         processingStatus: 'PROCESSING',
         metadata: null
       });
+
     prisma.transcript.findFirst.mockResolvedValue({
       id: 'transcript-id',
       meetingId: 'meeting-id',
@@ -158,6 +162,26 @@ describe('meeting intelligence service', () => {
     });
     expect(createNotification).toHaveBeenCalledTimes(2);
     expect(tx.meeting.update).toHaveBeenCalled();
+  });
+
+  it('paginates summaries only from teams the user belongs to', async () => {
+    prisma.teamMember.findMany.mockResolvedValue([{ teamId: 'team-id' }]);
+    prisma.meetingSummary.findMany.mockResolvedValue([{ id: 'summary-id' }]);
+    prisma.meetingSummary.count.mockResolvedValue(3);
+    prisma.$transaction.mockImplementation((queries) => Promise.all(queries));
+
+    const result = await listRecentSummaries('user-id', {
+      teamId: 'team-id',
+      page: 2,
+      limit: 1
+    });
+
+    expect(prisma.meetingSummary.findMany.mock.calls[0][0]).toMatchObject({
+      skip: 1,
+      take: 1,
+      where: { meeting: { teamId: { in: ['team-id'] } } }
+    });
+    expect(result.meta).toEqual({ page: 2, limit: 1, total: 3, totalPages: 3 });
   });
 
   it('rejects concurrent duplicate AI processing before calling the adapter', async () => {
